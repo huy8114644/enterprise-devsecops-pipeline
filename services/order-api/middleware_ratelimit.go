@@ -1,6 +1,7 @@
 package main
 
 import (
+	"net"
 	"net/http"
 	"sync"
 	"time"
@@ -16,16 +17,24 @@ var (
 	mu       sync.Mutex
 )
 
+func clientIP(remoteAddr string) string {
+	host, _, err := net.SplitHostPort(remoteAddr)
+	if err != nil {
+		return remoteAddr
+	}
+	return host
+}
+
 func RateLimitMiddleware(limitPerSec float64, burst float64) func(http.Handler) http.Handler {
 	return func(next http.Handler) http.Handler {
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-			ip := r.RemoteAddr
+			ip := clientIP(r.RemoteAddr)
 			mu.Lock()
 			tracker, exists := trackers[ip]
 			now := time.Now()
 
 			if !exists {
-				trackers[ip] = &clientTracker{tokens: burst, lastRefill: now}
+				trackers[ip] = &clientTracker{tokens: burst - 1.0, lastRefill: now}
 				mu.Unlock()
 				next.ServeHTTP(w, r)
 				return
@@ -40,6 +49,7 @@ func RateLimitMiddleware(limitPerSec float64, burst float64) func(http.Handler) 
 
 			if tracker.tokens < 1.0 {
 				mu.Unlock()
+				w.Header().Set("Content-Type", "application/json")
 				w.Header().Set("Retry-After", "1")
 				http.Error(w, `{"error":"Too Many Requests"}`, http.StatusTooManyRequests)
 				return
