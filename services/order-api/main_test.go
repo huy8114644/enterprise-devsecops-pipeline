@@ -58,3 +58,21 @@ func TestSetupRoutesSecurityHeaders(t *testing.T) {
 		}
 	}
 }
+
+func TestMethodNotAllowed(t *testing.T) {
+	handler := setupRoutes()
+
+	paths := []string{"/healthz", "/readyz", "/api/v1/orders"}
+	for _, p := range paths {
+		req := httptest.NewRequest(http.MethodPost, p, nil)
+		rr := httptest.NewRecorder()
+		handler.ServeHTTP(rr, req)
+
+		if rr.Code != http.StatusMethodNotAllowed {
+			t.Errorf("POST %s returned status %d, want %d", p, rr.Code, http.StatusMethodNotAllowed)
+		}
+		if got := rr.Header().Get("Allow"); got != http.MethodGet {
+			t.Errorf("POST %s expected Allow header %q, got %q", p, http.MethodGet, got)
+		}
+	}
+}
