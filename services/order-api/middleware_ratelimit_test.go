@@ -4,6 +4,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"testing"
+	"time"
 )
 
 func TestRateLimitMiddleware(t *testing.T) {
@@ -34,5 +35,29 @@ func TestRateLimitMiddleware(t *testing.T) {
 	}
 	if got := rr.Header().Get("Retry-After"); got != "1" {
 		t.Errorf("expected Retry-After header '1', got %q", got)
+	}
+}
+
+func TestEvictStaleTrackers(t *testing.T) {
+	now := time.Now()
+
+	mu.Lock()
+	original := trackers
+	trackers = map[string]*clientTracker{
+		"198.51.100.1": {tokens: 1, lastRefill: now.Add(-10 * time.Minute)},
+		"198.51.100.2": {tokens: 1, lastRefill: now.Add(-1 * time.Minute)},
+	}
+	defer func() {
+		trackers = original
+		mu.Unlock()
+	}()
+
+	evictStaleTrackersLocked(now, trackerTTL)
+
+	if _, exists := trackers["198.51.100.1"]; exists {
+		t.Errorf("expected stale tracker 198.51.100.1 to be evicted")
+	}
+	if _, exists := trackers["198.51.100.2"]; !exists {
+		t.Errorf("expected active tracker 198.51.100.2 to be retained")
 	}
 }

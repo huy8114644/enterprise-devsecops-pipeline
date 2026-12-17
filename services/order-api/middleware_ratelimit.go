@@ -7,6 +7,11 @@ import (
 	"time"
 )
 
+const (
+	maxTrackedClients = 10000
+	trackerTTL        = 5 * time.Minute
+)
+
 type clientTracker struct {
 	tokens     float64
 	lastRefill time.Time
@@ -25,6 +30,14 @@ func clientIP(remoteAddr string) string {
 	return host
 }
 
+func evictStaleTrackersLocked(now time.Time, ttl time.Duration) {
+	for ip, tracker := range trackers {
+		if now.Sub(tracker.lastRefill) > ttl {
+			delete(trackers, ip)
+		}
+	}
+}
+
 func RateLimitMiddleware(limitPerSec float64, burst float64) func(http.Handler) http.Handler {
 	return func(next http.Handler) http.Handler {
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -34,7 +47,12 @@ func RateLimitMiddleware(limitPerSec float64, burst float64) func(http.Handler) 
 			now := time.Now()
 
 			if !exists {
-				trackers[ip] = &clientTracker{tokens: burst - 1.0, lastRefill: now}
+				if len(trackers) >= maxTrackedClients {
+					evictStaleTrackersLocked(now, trackerTTL)
+				}
+				if len(trackers) < maxTrackedClients {
+					trackers[ip] = &clientTracker{tokens: burst - 1.0, lastRefill: now}
+				}
 				mu.Unlock()
 				next.ServeHTTP(w, r)
 				return
