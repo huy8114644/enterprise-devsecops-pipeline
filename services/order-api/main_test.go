@@ -76,3 +76,34 @@ func TestMethodNotAllowed(t *testing.T) {
 		}
 	}
 }
+
+func TestSetupRoutesRateLimit(t *testing.T) {
+	handler := setupRoutes()
+	clientAddr := "198.51.100.50:12345"
+
+	for i := 0; i < 20; i++ {
+		req := httptest.NewRequest(http.MethodGet, "/api/v1/orders", nil)
+		req.RemoteAddr = clientAddr
+		rr := httptest.NewRecorder()
+		handler.ServeHTTP(rr, req)
+		if rr.Code != http.StatusOK {
+			t.Fatalf("request %d returned status %d, want %d", i+1, rr.Code, http.StatusOK)
+		}
+	}
+
+	req := httptest.NewRequest(http.MethodGet, "/api/v1/orders", nil)
+	req.RemoteAddr = clientAddr
+	rr := httptest.NewRecorder()
+	handler.ServeHTTP(rr, req)
+	if rr.Code != http.StatusTooManyRequests {
+		t.Fatalf("expected status %d after burst, got %d", http.StatusTooManyRequests, rr.Code)
+	}
+
+	healthReq := httptest.NewRequest(http.MethodGet, "/healthz", nil)
+	healthReq.RemoteAddr = clientAddr
+	healthRR := httptest.NewRecorder()
+	handler.ServeHTTP(healthRR, healthReq)
+	if healthRR.Code != http.StatusOK {
+		t.Fatalf("expected /healthz to remain unthrottled, got %d", healthRR.Code)
+	}
+}

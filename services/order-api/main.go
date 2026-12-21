@@ -63,7 +63,7 @@ func setupRoutes() http.Handler {
 	mux := http.NewServeMux()
 	mux.HandleFunc("/healthz", healthHandler)
 	mux.HandleFunc("/readyz", healthHandler)
-	mux.HandleFunc("/api/v1/orders", orderHandler)
+	mux.Handle("/api/v1/orders", RateLimitMiddleware(10, 20)(http.HandlerFunc(orderHandler)))
 
 	return SecurityHeadersMiddleware(mux)
 }
