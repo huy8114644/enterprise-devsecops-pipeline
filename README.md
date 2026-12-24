@@ -26,7 +26,7 @@ CI builds a local image. Publication, Cosign signing and GitOps reconciliation a
 
 The current CI job runs `go test -v ./...`, with neither an explicit `go vet` command nor `-race`. Gitleaks and Semgrep suppress command failures with `|| true`; Trivy findings are advisory, and the container scan explicitly uses exit code 0. A green run therefore does not establish clean security scans. Local Make targets have different failure behavior and must be assessed separately.
 
-The separate scheduled `daily-cve-sync.yml` workflow still writes fixed vulnerability counts and a compliance label, then commits that digest to `main`. Those fields are not derived from its Trivy JSON and are not evidence of CVE remediation or SLSA compliance.
+The scheduled `daily-cve-sync.yml` workflow records a source-commit-keyed Trivy evidence report with measured severity counts, the action outcome and a scan hash. It does not claim CVE remediation, SLSA certification or deployment state.
 
 ## Structure and configuration
 
