@@ -1,0 +1,20 @@
+{
+  "schema_version": 1,
+  "evidence_type": "local_validation",
+  "status": "failed",
+  "synthetic": false,
+  "checked_at": "2026-12-24T18:08:44Z",
+  "date": "2026-12-24",
+  "repository": "enterprise-devsecops-pipeline",
+  "source_commit": "4b19428125ab933a14694d858146213db2dd65b0",
+  "tool": "make lint test",
+  "command": "make lint test",
+  "exit_code": 2,
+  "duration_ms": 15,
+  "output_sha256": "685b790aa8d68a2b7d99eb5bfd55270e08b62dcff4b3afb96f5f10a4294a1de9",
+  "output_excerpt": "cd services/order-api && go vet ./...\n/bin/bash: line 1: go: command not found\nmake: *** [Makefile:11: lint] Error 127",
+  "limitations": [
+    "Local validation only",
+    "GitHub CI, deployment, cloud state and runtime remediation are not asserted"
+  ]
+}
