@@ -69,7 +69,8 @@ func RateLimitMiddleware(limitPerSec float64, burst float64) func(http.Handler) 
 				mu.Unlock()
 				w.Header().Set("Content-Type", "application/json")
 				w.Header().Set("Retry-After", "1")
-				http.Error(w, `{"error":"Too Many Requests"}`, http.StatusTooManyRequests)
+				w.WriteHeader(http.StatusTooManyRequests)
+				_, _ = w.Write([]byte(`{"error":"Too Many Requests"}` + "\n"))
 				return
 			}
 

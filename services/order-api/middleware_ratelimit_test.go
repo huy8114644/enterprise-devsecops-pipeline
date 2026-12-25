@@ -33,6 +33,9 @@ func TestRateLimitMiddleware(t *testing.T) {
 	if rr.Code != http.StatusTooManyRequests {
 		t.Fatalf("expected status %d, got %d", http.StatusTooManyRequests, rr.Code)
 	}
+	if got := rr.Header().Get("Content-Type"); got != "application/json" {
+		t.Errorf("expected Content-Type 'application/json', got %q", got)
+	}
 	if got := rr.Header().Get("Retry-After"); got != "1" {
 		t.Errorf("expected Retry-After header '1', got %q", got)
 	}
