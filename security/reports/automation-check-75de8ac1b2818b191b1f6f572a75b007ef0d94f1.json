@@ -1,21 +1,20 @@
 {
   "schema_version": 1,
-  "evidence_type": "trivy_filesystem_scan",
-  "synthetic": false,
+  "evidence_type": "local_validation",
   "status": "passed",
-  "checked_at": "2026-12-25T09:25:15.701019+00:00",
+  "synthetic": false,
+  "checked_at": "2026-12-25T16:30:01Z",
+  "date": "2026-12-25",
   "repository": "enterprise-devsecops-pipeline",
   "source_commit": "75de8ac1b2818b191b1f6f572a75b007ef0d94f1",
-  "tool": "aquasecurity/trivy-action",
-  "command": "Trivy filesystem scan services/order-api severity HIGH,CRITICAL",
-  "action_outcome": "success",
-  "vulnerabilities": {
-    "CRITICAL": 0,
-    "HIGH": 0
-  },
-  "scan_sha256": "cd800fbfd68c0eafa2fe06deef11f8ba0388869ef0314ea0aa99a6f836b1d62d",
+  "tool": "Go vet and tests (race when supported)",
+  "command": "if command -v go >/dev/null 2>&1; then make lint test; else docker run --rm -v \"$PWD/services/order-api:/app\" -w /app golang:1.22 sh -c \"go vet ./... && go test -cover ./...\"; fi",
+  "exit_code": 0,
+  "duration_ms": 34796,
+  "output_sha256": "d3648990b3bb25112edf0749528a17cbaa8f4ff40d3b79992cdc3118109cd5df",
+  "output_excerpt": "ok  \tgithub.com/huy8114644/enterprise-devsecops-pipeline/services/order-api\t0.014s\tcoverage: 84.9% of statements",
   "limitations": [
-    "GitHub CI evidence only",
-    "No deployment or SLSA certification is asserted"
+    "Local validation only",
+    "GitHub CI, deployment, cloud state and runtime remediation are not asserted"
   ]
 }
