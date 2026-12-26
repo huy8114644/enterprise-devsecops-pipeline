@@ -1,0 +1,21 @@
+{
+  "schema_version": 1,
+  "evidence_type": "trivy_filesystem_scan",
+  "synthetic": false,
+  "status": "passed",
+  "checked_at": "2026-12-26T08:57:46.971549+00:00",
+  "repository": "enterprise-devsecops-pipeline",
+  "source_commit": "a96caca5c3b0016109fa63ed72adb0b23af9c087",
+  "tool": "aquasecurity/trivy-action",
+  "command": "Trivy filesystem scan services/order-api severity HIGH,CRITICAL",
+  "action_outcome": "success",
+  "vulnerabilities": {
+    "CRITICAL": 0,
+    "HIGH": 0
+  },
+  "scan_sha256": "860096b6f217d2ce45e219865de27145d24a60fddae9cd5709e2f4f0c945d7ab",
+  "limitations": [
+    "GitHub CI evidence only",
+    "No deployment or SLSA certification is asserted"
+  ]
+}
