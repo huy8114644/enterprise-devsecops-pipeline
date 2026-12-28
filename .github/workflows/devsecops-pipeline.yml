@@ -2,7 +2,7 @@ name: DevSecOps Golden Path Pipeline
 
 on:
   push:
-    branches: [ main, 'auto/**' ]
+    branches: [ main ]
   pull_request:
     branches: [ main ]
   workflow_dispatch:
