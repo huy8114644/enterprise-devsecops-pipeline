@@ -56,6 +56,11 @@ func TestSetupRoutesSecurityHeaders(t *testing.T) {
 				t.Errorf("path %s expected header %s: %s, got %s", p, k, v, got)
 			}
 		}
+		if p == "/api/v1/orders" {
+			if got := rr.Header().Get("Cache-Control"); got != "no-store" {
+				t.Errorf("path %s expected header Cache-Control: no-store, got %s", p, got)
+			}
+		}
 	}
 }
 
