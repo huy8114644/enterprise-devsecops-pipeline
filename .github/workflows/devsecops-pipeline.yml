@@ -213,7 +213,7 @@ jobs:
 
       - name: Generate SPDX SBOM Attestation
         if: github.event_name == 'push' && github.ref == 'refs/heads/main'
-        uses: actions/attest-sbom@v2
+        uses: actions/attest-sbom@v4
         with:
           subject-name: ghcr.io/${{ github.repository_owner }}/enterprise-devsecops-pipeline
           subject-digest: ${{ steps.push.outputs.digest }}
