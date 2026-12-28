@@ -1,6 +1,6 @@
 # Multi-stage Build for Maximum Security & Zero Vulnerabilities
 # Stage 1: Build binary using official Go compiler
-FROM golang:1.22-alpine AS builder
+FROM golang:1.27-alpine AS builder
 
 WORKDIR /src
 
