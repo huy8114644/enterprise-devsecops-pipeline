@@ -167,7 +167,7 @@ jobs:
           output-file: order-api-sbom.spdx.json
 
       - name: Upload SBOM Artifact
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: spdx-sbom
           path: order-api-sbom.spdx.json
