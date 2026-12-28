@@ -2,35 +2,47 @@ name: DevSecOps Golden Path Pipeline
 
 on:
   push:
-    branches: [ main ]
+    branches: [ main, 'auto/**' ]
   pull_request:
     branches: [ main ]
   workflow_dispatch:
 
 permissions:
   contents: read
-  packages: write
-  security-events: write
 
 jobs:
   # ── STAGE 1: SECRET SCANNING ──────────────────────────────────────
   secret-scan:
     name: Secret Leak Detection (Gitleaks)
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      security-events: write
     steps:
       - name: Checkout Code
         uses: actions/checkout@v4
         with:
           fetch-depth: 0
 
-      - name: Run Gitleaks Secret Audit
+      - name: Run Gitleaks Secret Audit (SARIF)
         run: |
-          docker run --rm -v "${PWD}:/path" zricethezav/gitleaks:latest detect --source="/path" --verbose || true
+          docker run --rm -v "${PWD}:/path" zricethezav/gitleaks:v8.24.3 \
+            detect --source="/path" --config="/path/security/gitleaks.toml" \
+            --report-format=sarif --report-path="/path/gitleaks.sarif" --redact --exit-code=1
 
-  # ── STAGE 2: STATIC CODE ANALYSIS & TESTS ─────────────────────────
+      - name: Upload Gitleaks SARIF
+        if: always() && hashFiles('gitleaks.sarif') != ''
+        uses: github/codeql-action/upload-sarif@v3
+        with:
+          sarif_file: gitleaks.sarif
+          category: gitleaks-secrets
+
+  # ── STAGE 2: STATIC CODE ANALYSIS, TESTS & BENCHMARKS ─────────────
   lint-and-test:
-    name: Lint & Unit Testing (Go 1.22)
+    name: Lint, Race Tests & Benchmarks (Go 1.22)
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
     steps:
       - name: Checkout Code
         uses: actions/checkout@v4
@@ -40,41 +52,57 @@ jobs:
         with:
           go-version: '1.22'
 
-      - name: Run Unit Tests
+      - name: Run Vet, Race Tests & Microbenchmarks
         run: |
           cd services/order-api
-          go test -v ./...
+          go vet ./...
+          go test -race -cover -v ./...
+          go test -run='^$' -bench=. -benchmem -benchtime=200ms ./... | tee bench.txt
+          {
+            echo "## Go Order-API Middleware Benchmarks"
+            echo '```text'
+            cat bench.txt
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
 
   # ── STAGE 3: STATIC APPLICATION SECURITY TESTING (SAST) ───────────
   sast-semgrep:
-    name: SAST Scan (Semgrep OWASP Top 10)
+    name: SAST Scan (Semgrep OWASP + Custom Rules)
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      security-events: write
     steps:
       - name: Checkout Code
         uses: actions/checkout@v4
 
       - name: Run Semgrep Security Audit
         run: |
-          docker run --rm -v "${PWD}:/src" returntocorp/semgrep:latest             semgrep scan --config auto --sarif --output=/src/semgrep.sarif /src/services/order-api || true
+          docker run --rm -v "${PWD}:/src" semgrep/semgrep:1.102.0 \
+            semgrep scan --config /src/security/semgrep-rules.yml \
+            --config /src/security/semgrep-rules \
+            --sarif --output=/src/semgrep.sarif /src/services/order-api
 
       - name: Upload SAST SARIF to GitHub Security Tab
+        if: always() && hashFiles('semgrep.sarif') != ''
         uses: github/codeql-action/upload-sarif@v3
-        if: always()
         with:
           sarif_file: semgrep.sarif
           category: semgrep-sast
-        continue-on-error: true
 
   # ── STAGE 4: SOFTWARE COMPOSITION ANALYSIS (SCA) ──────────────────
   sca-trivy:
     name: SCA Dependency Scan (Trivy FS)
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      security-events: write
     steps:
       - name: Checkout Code
         uses: actions/checkout@v4
 
       - name: Run Trivy Filesystem Scan
-        uses: aquasecurity/trivy-action@master
+        uses: aquasecurity/trivy-action@0.28.0
         with:
           scan-type: 'fs'
           scan-ref: 'services/order-api'
@@ -83,18 +111,23 @@ jobs:
           severity: 'HIGH,CRITICAL'
 
       - name: Upload SCA SARIF to GitHub Security Tab
+        if: always() && hashFiles('trivy-fs.sarif') != ''
         uses: github/codeql-action/upload-sarif@v3
-        if: always()
         with:
           sarif_file: trivy-fs.sarif
           category: trivy-sca
-        continue-on-error: true
 
-  # ── STAGE 5: CONTAINER SECURITY, SBOM & CRYPTOGRAPHIC SIGNING ─────
+  # ── STAGE 5: CONTAINER SECURITY, SBOM, GHCR, COSIGN & ATTESTATION ─
   container-security:
-    name: Hardened Container Build, Scan & Syft SBOM
+    name: Distroless Build, Trivy SARIF, SBOM, Cosign OIDC & SLSA Attestation
     runs-on: ubuntu-latest
     needs: [secret-scan, lint-and-test, sast-semgrep, sca-trivy]
+    permissions:
+      contents: read
+      packages: write
+      id-token: write
+      attestations: write
+      security-events: write
     steps:
       - name: Checkout Code
         uses: actions/checkout@v4
@@ -103,23 +136,31 @@ jobs:
         uses: docker/setup-buildx-action@v3
 
       - name: Build Local Image for Security Audit
-        uses: docker/build-push-action@v5
+        uses: docker/build-push-action@v6
         with:
           context: services/order-api
           load: true
           tags: order-api:local-audit
 
-      - name: Scan Container Image for CVEs (Trivy)
-        uses: aquasecurity/trivy-action@master
+      - name: Scan Container Image for CVEs (Trivy SARIF)
+        uses: aquasecurity/trivy-action@0.28.0
         with:
           image-ref: 'order-api:local-audit'
-          format: 'table'
+          format: 'sarif'
+          output: 'trivy-image.sarif'
           exit-code: '0'
           ignore-unfixed: true
           severity: 'HIGH,CRITICAL'
 
-      - name: Generate Software Bill of Materials (SBOM via Syft)
-        uses: anchore/sbom-action@v0
+      - name: Upload Container SARIF to GitHub Security Tab
+        if: always() && hashFiles('trivy-image.sarif') != ''
+        uses: github/codeql-action/upload-sarif@v3
+        with:
+          sarif_file: trivy-image.sarif
+          category: trivy-container
+
+      - name: Generate Software Bill of Materials (SPDX JSON via Syft)
+        uses: anchore/sbom-action@v0.17.9
         with:
           image: order-api:local-audit
           format: spdx-json
@@ -130,4 +171,51 @@ jobs:
         with:
           name: spdx-sbom
           path: order-api-sbom.spdx.json
+          retention-days: 30
 
+      - name: Log in to GitHub Container Registry (main only)
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Push Signed Release Image to GHCR (main only)
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        id: push
+        uses: docker/build-push-action@v6
+        with:
+          context: services/order-api
+          push: true
+          tags: |
+            ghcr.io/${{ github.repository_owner }}/enterprise-devsecops-pipeline:latest
+            ghcr.io/${{ github.repository_owner }}/enterprise-devsecops-pipeline:sha-${{ github.sha }}
+
+      - name: Install Cosign (Sigstore OIDC Keyless)
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        uses: sigstore/cosign-installer@v3.7.0
+
+      - name: Sign GHCR Image Digest with Cosign Keyless OIDC
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        env:
+          IMAGE_DIGEST: ghcr.io/${{ github.repository_owner }}/enterprise-devsecops-pipeline@${{ steps.push.outputs.digest }}
+        run: |
+          cosign sign --yes "$IMAGE_DIGEST"
+
+      - name: Generate SLSA Build Provenance Attestation
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        uses: actions/attest-build-provenance@v2
+        with:
+          subject-name: ghcr.io/${{ github.repository_owner }}/enterprise-devsecops-pipeline
+          subject-digest: ${{ steps.push.outputs.digest }}
+          push-to-registry: true
+
+      - name: Generate SPDX SBOM Attestation
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        uses: actions/attest-sbom@v2
+        with:
+          subject-name: ghcr.io/${{ github.repository_owner }}/enterprise-devsecops-pipeline
+          subject-digest: ${{ steps.push.outputs.digest }}
+          sbom-path: order-api-sbom.spdx.json
+          push-to-registry: true

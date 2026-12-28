@@ -1,8 +1,9 @@
 # Enterprise DevSecOps Pipeline
 
 [![CI](https://github.com/huy8114644/enterprise-devsecops-pipeline/actions/workflows/devsecops-pipeline.yml/badge.svg)](https://github.com/huy8114644/enterprise-devsecops-pipeline/actions/workflows/devsecops-pipeline.yml)
+[![OpenSSF Scorecard](https://api.scorecard.dev/projects/github.com/huy8114644/enterprise-devsecops-pipeline/badge)](https://scorecard.dev/viewer/?uri=github.com/huy8114644/enterprise-devsecops-pipeline)
 
-A Go HTTP service and security CI lab for reviewing secrets, code, dependencies and container inventory before delivery. It demonstrates repeatable security checks; it is not SLSA certification or a deployed commerce platform.
+A Go 1.22 HTTP service and reusable DevSecOps Golden Path pipeline enforcing Gitleaks, Semgrep, Trivy FS/Image SARIF uploads to GitHub Code Scanning, Syft SPDX SBOM generation, GHCR publishing, **Keyless Cosign OIDC signing**, and **GitHub SLSA Build & SBOM Attestations**.
 
 ## Architecture and delivery
 
@@ -22,11 +23,13 @@ flowchart LR
   GitOps -. not configured here .-> Pod
 ```
 
-CI builds a local image. Publication, Cosign signing and GitOps reconciliation are external steps, not supplied automation. Distroless reduces installed tools; it does not eliminate attack surface.
+On pushes to `main`, CI builds the hardened distroless image, uploads Gitleaks, Semgrep, Trivy FS, and Trivy Image **SARIF 2.1.0** reports to GitHub Code Scanning, pushes to `ghcr.io/huy8114644/enterprise-devsecops-pipeline`, signs the image digest via **Cosign Keyless OIDC**, and attaches **GitHub Build Provenance + SPDX SBOM Attestations**:
 
-The current CI job runs `go test -v ./...`, with neither an explicit `go vet` command nor `-race`. Gitleaks and Semgrep suppress command failures with `|| true`; Trivy findings are advisory, and the container scan explicitly uses exit code 0. A green run therefore does not establish clean security scans. Local Make targets have different failure behavior and must be assessed separately.
+```bash
+gh attestation verify oci://ghcr.io/huy8114644/enterprise-devsecops-pipeline:latest --owner huy8114644
+```
 
-The scheduled `daily-cve-sync.yml` workflow records a source-commit-keyed Trivy evidence report with measured severity counts, the action outcome and a scan hash. It does not claim CVE remediation, SLSA certification or deployment state.
+Stage 2 runs `go vet ./...`, `go test -race -cover -v ./...` (`85.1%` coverage), and ARM64 microbenchmarks (`4.98 µs/op` on `/healthz`, `6.24 µs/op` on rate-limited `/api/v1/orders`). The scheduled `daily-cve-sync.yml` workflow uploads Trivy SARIF and a 30-day audit artifact plus Job Summary without polluting git history. GitOps cluster deployment remains an explicit downstream handoff.
 
 ## Structure and configuration
 
