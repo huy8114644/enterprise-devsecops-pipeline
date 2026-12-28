@@ -5,8 +5,7 @@ rules:
           - pattern: http.Get($URL)
           - pattern: http.Post($URL, ...)
           - pattern: (&http.Client{...}).Do($REQ)
-      - pattern-not:
-          - pattern: http.Get("...literal...")
+      - pattern-not: http.Get("...")
     message: >
       Unvalidated URL passed to HTTP client. Ensure URL is validated against
       a strict allowlist or private network ranges are blocked (RFC 1918 / 169.254.169.254).
