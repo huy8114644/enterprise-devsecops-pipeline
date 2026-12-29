@@ -38,6 +38,13 @@ func evictStaleTrackersLocked(now time.Time, ttl time.Duration) {
 	}
 }
 
+func writeRateLimitExceeded(w http.ResponseWriter) {
+	w.Header().Set("Content-Type", "application/json")
+	w.Header().Set("Retry-After", "1")
+	w.WriteHeader(http.StatusTooManyRequests)
+	_, _ = w.Write([]byte(`{"error":"Too Many Requests"}` + "\n"))
+}
+
 func RateLimitMiddleware(limitPerSec float64, burst float64) func(http.Handler) http.Handler {
 	return func(next http.Handler) http.Handler {
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -50,9 +57,12 @@ func RateLimitMiddleware(limitPerSec float64, burst float64) func(http.Handler) 
 				if len(trackers) >= maxTrackedClients {
 					evictStaleTrackersLocked(now, trackerTTL)
 				}
-				if len(trackers) < maxTrackedClients {
-					trackers[ip] = &clientTracker{tokens: burst - 1.0, lastRefill: now}
+				if len(trackers) >= maxTrackedClients {
+					mu.Unlock()
+					writeRateLimitExceeded(w)
+					return
 				}
+				trackers[ip] = &clientTracker{tokens: burst - 1.0, lastRefill: now}
 				mu.Unlock()
 				next.ServeHTTP(w, r)
 				return
@@ -67,10 +77,7 @@ func RateLimitMiddleware(limitPerSec float64, burst float64) func(http.Handler) 
 
 			if tracker.tokens < 1.0 {
 				mu.Unlock()
-				w.Header().Set("Content-Type", "application/json")
-				w.Header().Set("Retry-After", "1")
-				w.WriteHeader(http.StatusTooManyRequests)
-				_, _ = w.Write([]byte(`{"error":"Too Many Requests"}` + "\n"))
+				writeRateLimitExceeded(w)
 				return
 			}
 
